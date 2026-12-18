@@ -1,4 +1,4 @@
-import { fetchWithTimeout, UPLOAD_TIMEOUT_MS } from "./http";
+import { authFetch, UPLOAD_TIMEOUT_MS } from "./http";
 import { Guide } from "../../shared.types";
 
 type FormData = {
@@ -32,7 +32,7 @@ export async function createOrUpdateGuide(
   };
 
   try {
-    const response = await fetchWithTimeout(url, options, UPLOAD_TIMEOUT_MS);
+    const response = await authFetch(url, options, UPLOAD_TIMEOUT_MS);
     const json = await response.json();
     if (!response.ok) {
       const error = (json as { error: string }).error;
@@ -55,7 +55,7 @@ export async function deleteGuide(id: number): Promise<string> {
   };
 
   try {
-    const response = await fetchWithTimeout(url, options);
+    const response = await authFetch(url, options);
     const json = await response.json();
     if (!response.ok) {
       const error = (json as { error: string }).error;
@@ -79,7 +79,7 @@ export async function printGuide(id: number): Promise<string> {
   };
 
   try {
-    const response = await fetchWithTimeout(url, options, UPLOAD_TIMEOUT_MS);
+    const response = await authFetch(url, options, UPLOAD_TIMEOUT_MS);
     const json = await response.json();
     if (!response.ok) {
       const error = (json as { error: string }).error;

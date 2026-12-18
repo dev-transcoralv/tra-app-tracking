@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from "./http";
+import { authFetch } from "./http";
 import { Move } from "../../shared.types";
 
 type FormData = {
@@ -43,7 +43,7 @@ export async function createOrUpdateMove(
   };
 
   try {
-    const response = await fetchWithTimeout(url, options);
+    const response = await authFetch(url, options);
     const json = await response.json();
     if (!response.ok) {
       const error = (json as { error: string }).error;
@@ -66,7 +66,7 @@ export async function deleteMove(id: number): Promise<string> {
   };
 
   try {
-    const response = await fetchWithTimeout(url, options);
+    const response = await authFetch(url, options);
     const json = await response.json();
     if (!response.ok) {
       const error = (json as { error: string }).error;

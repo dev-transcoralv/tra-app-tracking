@@ -104,11 +104,24 @@ describe("fetchWithTimeout", () => {
   });
 });
 
+/**
+ * Los servicios leen el token (async) antes de llamar a fetch, así que el
+ * timer del timeout arranca unos microtasks después. Se espera a que el
+ * pedido salga antes de adelantar el reloj falso.
+ */
+async function untilFetchStarted() {
+  for (let i = 0; i < 50 && fetchMock.mock.calls.length === 0; i++) {
+    await Promise.resolve();
+  }
+  expect(fetchMock).toHaveBeenCalled();
+}
+
 describe("servicios de órdenes con timeout", () => {
   test("getOrder rechaza con el mensaje de timeout si Odoo no responde", async () => {
     hangingFetch();
     const p = getOrder(42);
     const assertion = expect(p).rejects.toThrow(TIMEOUT_MESSAGE);
+    await untilFetchStarted();
     jest.advanceTimersByTime(DEFAULT_TIMEOUT_MS);
     await assertion;
   });
@@ -118,6 +131,7 @@ describe("servicios de órdenes con timeout", () => {
     const p = updateTrip(42, {} as any);
     let settled = false;
     p.catch(() => {}).finally(() => (settled = true));
+    await untilFetchStarted();
 
     jest.advanceTimersByTime(DEFAULT_TIMEOUT_MS);
     await Promise.resolve();

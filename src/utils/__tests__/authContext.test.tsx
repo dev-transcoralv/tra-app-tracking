@@ -5,6 +5,7 @@ import {
   screen,
   fireEvent,
   waitFor,
+  act,
 } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
@@ -12,6 +13,7 @@ import Toast from "react-native-toast-message";
 import { router } from "expo-router";
 import { AuthContext, AuthProvider } from "../authContext";
 import { login } from "../../services/odoo/login";
+import { authFetch } from "../../services/odoo/http";
 
 jest.mock("../../services/odoo/login", () => ({ login: jest.fn() }));
 jest.mock("expo-router", () => ({ router: { replace: jest.fn() } }));
@@ -190,5 +192,122 @@ describe("AuthProvider", () => {
       expect(screen.getByTestId("loading")).toHaveTextContent("done"),
     );
     expect(screen.getByTestId("status")).toHaveTextContent("out");
+  });
+
+  describe("sesión rechazada por Odoo (401)", () => {
+    const fetchMock = jest.fn();
+    beforeEach(() => {
+      fetchMock.mockReset();
+      global.fetch = fetchMock as unknown as typeof fetch;
+      (Toast.show as jest.Mock).mockClear();
+    });
+
+    async function renderLoggedIn() {
+      await SecureStore.setItemAsync("token", "tok-vencido");
+      await AsyncStorage.setItem("driver", JSON.stringify(DRIVER));
+      await renderAuth();
+      await waitFor(() =>
+        expect(screen.getByTestId("status")).toHaveTextContent("in"),
+      );
+    }
+
+    test("un 401 cierra la sesión, borra el token y avisa al conductor", async () => {
+      await renderLoggedIn();
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({}),
+      });
+
+      await act(async () => {
+        await authFetch("https://odoo.test/tra/orders/1");
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("status")).toHaveTextContent("out"),
+      );
+      expect(await SecureStore.getItemAsync("token")).toBeNull();
+      expect(await AsyncStorage.getItem("driver")).toBeNull();
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "error",
+          text1: "Su sesión expiró. Ingrese nuevamente.",
+        }),
+      );
+    });
+
+    test("varios 401 seguidos muestran un solo aviso", async () => {
+      await renderLoggedIn();
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({}),
+      });
+
+      await act(async () => {
+        await Promise.all([
+          authFetch("https://odoo.test/tra/orders/1"),
+          authFetch("https://odoo.test/tra/dashboard"),
+          authFetch("https://odoo.test/tra/holidays/leave_types"),
+        ]);
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("status")).toHaveTextContent("out"),
+      );
+      expect(Toast.show).toHaveBeenCalledTimes(1);
+    });
+
+    test("un error que no es 401 no cierra la sesión", async () => {
+      await renderLoggedIn();
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: async () => ({}),
+      });
+
+      await act(async () => {
+        await authFetch("https://odoo.test/tra/orders/1");
+      });
+
+      expect(screen.getByTestId("status")).toHaveTextContent("in");
+      expect(Toast.show).not.toHaveBeenCalled();
+    });
+
+    test("después de volver a ingresar, un nuevo 401 vuelve a avisar", async () => {
+      await renderLoggedIn();
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({}),
+      });
+      await act(async () => {
+        await authFetch("https://odoo.test/tra/orders/1");
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId("status")).toHaveTextContent("out"),
+      );
+
+      loginMock.mockResolvedValueOnce({
+        token: "tok-nuevo",
+        employee: DRIVER,
+      } as any);
+      await fireEvent.press(screen.getByTestId("login"));
+      await waitFor(() =>
+        expect(screen.getByTestId("status")).toHaveTextContent("in"),
+      );
+
+      await act(async () => {
+        await authFetch("https://odoo.test/tra/orders/1");
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId("status")).toHaveTextContent("out"),
+      );
+      expect(
+        (Toast.show as jest.Mock).mock.calls.filter(
+          ([arg]) => arg.text1 === "Su sesión expiró. Ingrese nuevamente.",
+        ),
+      ).toHaveLength(2);
+    });
   });
 });

@@ -1,7 +1,14 @@
 import { router } from "expo-router";
-import { createContext, PropsWithChildren, useState, useEffect } from "react";
+import {
+  createContext,
+  PropsWithChildren,
+  useState,
+  useEffect,
+  useRef,
+} from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { login } from "../services/odoo/login";
+import { setUnauthorizedHandler } from "../services/odoo/http";
 import { getToken, setToken, deleteToken } from "./secureToken";
 import { ResponseLogin, Driver } from "../shared.types";
 import Toast from "react-native-toast-message";
@@ -27,6 +34,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [driver, setDriver] = useState<Driver | null>(null);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  // Varias pantallas piden datos a la vez: si el token venció, llegan varios
+  // 401 seguidos. Solo el primero cierra sesión y muestra el aviso.
+  const expiringRef = useRef(false);
 
   useEffect(() => {
     const loadDriver = async () => {
@@ -57,6 +67,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       await AsyncStorage.setItem("driver", JSON.stringify(data.employee));
       // driver antes que isLoggedIn: las pantallas protegidas usan driver.id
       setDriver(data.employee);
+      expiringRef.current = false;
       setIsLoggedIn(true);
       router.replace("/");
     } catch (error: any) {
@@ -75,6 +86,23 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setDriver(null);
     setIsLoggedIn(false);
   };
+
+  useEffect(() => {
+    return setUnauthorizedHandler(() => {
+      if (expiringRef.current) return;
+      expiringRef.current = true;
+      Toast.show({
+        type: "error",
+        text1: "Su sesión expiró. Ingrese nuevamente.",
+      });
+      logOut().catch(() => {
+        // Aunque falle limpiar el almacenamiento, la sesión en memoria ya
+        // no sirve; el guard de rutas lleva al login.
+        setDriver(null);
+        setIsLoggedIn(false);
+      });
+    });
+  }, []);
 
   return (
     <AuthContext.Provider
